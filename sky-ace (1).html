@@ -1,0 +1,417 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Sky Ace 3D</title>
+<meta name="claude:search" content="A 3D flight game where you fly a fighter jet over ocean, islands and forests, collect coins and fuel, and fly through rings. Free, endless, mission and time trial modes with a cockpit-style HUD.">
+<style>
+:root { box-sizing: border-box; padding: env(safe-area-inset-top,0px) 0 env(safe-area-inset-bottom,0px); }
+html,body { height:100%; margin:0; overflow:hidden; background:#06111f; color:#e8faff; font:15px "Segoe UI",system-ui,sans-serif; user-select:none; }
+canvas { position:fixed; inset:0; touch-action:none; }
+.glass { background:#061a2ecc; border:1px solid #38d9ff66; border-radius:12px; backdrop-filter:blur(8px); }
+.screen { position:fixed; left:50%; top:50%; transform:translate(-50%,-50%); width:min(340px,88vw); max-height:84vh; overflow:auto; padding:18px; text-align:center; display:none; line-height:1.6; }
+h1,h2 { margin:0 0 10px; color:#38d9ff; font-style:italic; }
+button { display:block; width:100%; margin:7px 0; padding:10px; font:inherit; font-weight:600; color:#e8faff; background:#0b3550; border:1px solid #38d9ff88; border-radius:8px; cursor:pointer; transition:background .2s; }
+button:hover, button.on { background:#127aa8; }
+#hud, #touch { display:none; }
+#info, #gauges { position:fixed; left:8px; right:8px; display:flex; flex-wrap:wrap; justify-content:center; gap:6px; pointer-events:none; }
+#info { top:calc(8px + env(safe-area-inset-top,0px)); padding-right:48px; }
+#gauges { bottom:calc(8px + env(safe-area-inset-bottom,0px)); }
+#hud span { padding:5px 10px; }
+#hud b { color:#38d9ff; }
+#pauseBtn { position:fixed; right:8px; top:calc(8px + env(safe-area-inset-top,0px)); width:42px; }
+#touch button { position:fixed; width:76px; bottom:calc(96px + env(safe-area-inset-bottom,0px)); touch-action:none; }
+#slow { left:12px; } #boost { right:12px; }
+@media (pointer:coarse) { #touch.live { display:block; } }
+/* Fighter cockpit style */
+.glass { background:linear-gradient(160deg,#0b2a45e6,#050d1ae6); border-color:#38d9ff; border-radius:4px 18px 4px 18px; box-shadow:0 0 18px #38d9ff55, inset 0 0 22px #38d9ff22; }
+h1 { font-size:42px; letter-spacing:3px; color:#fff; text-shadow:0 0 14px #38d9ff, 3px 3px 0 #0a5c82; }
+button { border-radius:3px 12px 3px 12px; background:linear-gradient(90deg,#0b3550,#10557a); }
+button:hover, button.on { background:linear-gradient(90deg,#0f7fae,#25c3e8); box-shadow:0 0 12px #38d9ff; }
+#hud span { border-left:3px solid #38d9ff; font-variant-numeric:tabular-nums; }
+</style>
+</head>
+<body>
+<div id="menu" class="screen glass">
+  <h1>SKY ACE</h1>
+  <button id="play">Play Game</button>
+  <button data-go="hangar">Select Aircraft</button>
+  <button data-go="modes">Game Modes</button>
+  <button data-go="settings">Settings</button>
+  <button data-go="help">How to Play</button>
+</div>
+<div id="hangar" class="screen glass"><h2>Aircraft</h2>
+  <button data-jet="0" class="on">Falcon: balanced</button>
+  <button data-jet="1">Viper: fast, uses more fuel</button>
+  <button data-jet="2">Albatross: slow, saves fuel</button>
+  <button data-go="menu">Back</button>
+</div>
+<div id="modes" class="screen glass"><h2>Game Modes</h2>
+  <button data-mode="free">Free Flight</button>
+  <button data-mode="endless" class="on">Endless Flight</button>
+  <button data-mode="mission">Mission Mode</button>
+  <button data-mode="trial">Time Trial</button>
+  <button data-go="menu">Back</button>
+</div>
+<div id="settings" class="screen glass"><h2>Settings</h2>
+  <button id="sky">Sky: Auto</button>
+  <button id="sfx">Sound effects: On</button>
+  <button id="music">Music: On</button>
+  <button id="shade">Shadows: On</button>
+  <button data-go="menu">Back</button>
+</div>
+<div id="help" class="screen glass"><h2>How to Play</h2>
+  <p>W/S or ↑/↓: climb and dive<br>A/D or ←/→: turn<br>Space: boost. Shift: slow<br>P or Esc: pause<br>Mouse or touch: hold and drag to steer</p>
+  <p>Gold coins score points. Green cans refuel. Fly through ring centres. Avoid rims, towers, mountains and jets.</p>
+  <button data-go="menu">Back</button>
+</div>
+<div id="pause" class="screen glass"><h2>Paused</h2><button id="resume">Resume</button><button class="home">Main Menu</button></div>
+<div id="over" class="screen glass"><h2 id="title"></h2><p id="result"></p><button id="again">Restart Game</button><button class="home">Main Menu</button></div>
+<div id="hud">
+  <div id="info"><span class="glass">Score <b id="score"></b></span><span class="glass">Coins <b id="coins"></b></span><span class="glass">Distance <b id="dist"></b></span><span class="glass" id="goal"></span></div>
+  <button id="pauseBtn" aria-label="Pause">❚❚</button>
+  <div id="gauges"><span class="glass">Speed <b id="spd"></b></span><span class="glass">Alt <b id="alt"></b></span><span class="glass">Heading <b id="hdg"></b></span><span class="glass">Fuel <b id="fuel"></b></span><span class="glass">Boost <b id="nitro"></b></span><span class="glass">Hull <b id="hull"></b></span></div>
+  <div id="touch"><button id="slow">Slow</button><button id="boost">Boost</button></div>
+</div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jquery/3.7.1/jquery.min.js"></script>
+<script>
+$(function () {
+// ===== Scene =====
+const V = THREE.Vector3, rand = (a,b) => a + Math.random()*(b-a), clamp = (v,a,b) => Math.max(a, Math.min(b, v));
+const scene = new THREE.Scene();
+scene.background = new THREE.Color();
+scene.fog = new THREE.Fog(0, 90, 330);
+const camera = new THREE.PerspectiveCamera(65, 1, .1, 600);
+const renderer = new THREE.WebGLRenderer({ antialias:true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
+renderer.shadowMap.enabled = true;
+$("body").prepend(renderer.domElement);
+const hemi = new THREE.HemisphereLight(0xffffff, 0x224466, .7);
+const sun = new THREE.DirectionalLight(0xffffff, .8);
+sun.castShadow = true;
+Object.assign(sun.shadow.camera, { left:-40, right:40, top:40, bottom:-40, far:200 });
+scene.add(hemi, sun, sun.target);
+const resize = () => { renderer.setSize(innerWidth, innerHeight); camera.aspect = innerWidth/innerHeight; camera.updateProjectionMatrix(); };
+$(window).on("resize", resize); resize();
+
+const mats = {};
+const mat = c => mats[c] || (mats[c] = new THREE.MeshStandardMaterial({ color:c, flatShading:true, roughness:.55, metalness:.2 }));
+function add(parent, geo, color, x=0, y=0, z=0) {
+  const m = new THREE.Mesh(geo, mat(color));
+  m.position.set(x,y,z); m.castShadow = m.receiveShadow = true;
+  parent.add(m); return m;
+}
+const box = (w,h,d) => new THREE.BoxGeometry(w,h,d);
+const cone = (r,h,s=8) => new THREE.ConeGeometry(r,h,s);
+const ball = new THREE.SphereGeometry(1,8,6);
+
+// ===== Aircraft =====
+// A flat shaped part such as a wing or tail fin
+function slab(g, pts, color) {
+  const s = new THREE.Shape(pts.map(p => new THREE.Vector2(...p)));
+  return add(g, new THREE.ExtrudeGeometry(s, { depth:.08, bevelEnabled:false }), color);
+}
+function makeJet(color, span=3) {
+  const g = new THREE.Group(), dark = 0x27313f;
+  const body = [[.3,-1.9],[.5,-1.2],[.55,0],[.45,1.1],[.25,2.1],[0,3]].map(p => new THREE.Vector2(...p));
+  add(g, new THREE.LatheGeometry(body,10), color).rotation.x = -Math.PI/2;
+  slab(g, [[0,1.8],[.8,.4],[span,-.9],[span,-1.35],[.5,-1.1],[-.5,-1.1],[-span,-1.35],[-span,-.9],[-.8,.4]], color).rotation.x = -Math.PI/2;
+  slab(g, [[.3,-1],[1.5,-1.9],[1.5,-2.2],[-1.5,-2.2],[-1.5,-1.9],[-.3,-1]], dark).rotation.x = -Math.PI/2;
+  [-1,1].forEach(s => {
+    const fin = slab(g, [[.5,0],[1.4,1.25],[1.85,1.25],[1.9,0]], color);
+    fin.position.set(s*.4,.2,0); fin.rotation.set(0,-Math.PI/2,0);
+    add(g, box(.4,.45,1.8), dark, s*.6,-.1,.3);                 // air intake
+    add(g, box(.12,.12,1.3), 0xeeeeee, s*(span-.1),0,1.1);      // missile
+    add(g, ball, s<0 ? 0xff2222 : 0x22ff66, s*span,.05,.9).scale.setScalar(.12);
+  });
+  add(g, ball, 0x1fb6ff, 0,.42,-.9).scale.set(.32,.3,.9);       // canopy
+  add(g, new THREE.CylinderGeometry(.32,.4,.5,10), dark, 0,0,2).rotation.x = Math.PI/2;
+  add(g, ball, 0xff8800, 0,0,2.25).scale.set(.25,.25,.35);
+  return g;
+}
+const JETS = [ {c:0x8fa6b8, speed:30, burn:1, span:3}, {c:0xc0392b, speed:38, burn:1.35, span:2.4}, {c:0xf0f0f0, speed:25, burn:.7, span:3.9} ];
+let jet = 0, plane = makeJet(JETS[0].c);
+scene.add(plane);
+
+// ===== World =====
+const sea = add(scene, new THREE.PlaneGeometry(900,900,80,80), 0x1478a8);
+// Sky dome with a colour gradient, and a sun
+const skyUni = { top:{ value:new THREE.Color() }, low:{ value:new THREE.Color() } };
+const dome = new THREE.Mesh(new THREE.SphereGeometry(500,24,16), new THREE.ShaderMaterial({ uniforms:skyUni, side:THREE.BackSide, depthWrite:false,
+  vertexShader:"varying float h; void main(){ h=normalize(position).y; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }",
+  fragmentShader:"uniform vec3 top; uniform vec3 low; varying float h; void main(){ gl_FragColor=vec4(mix(low,top,smoothstep(0.0,0.45,h)),1.0); }" }));
+const sunBall = new THREE.Mesh(new THREE.SphereGeometry(16,20,16), new THREE.MeshBasicMaterial({ color:0xfff1b0, fog:false }));
+scene.add(dome, sunBall);
+sea.rotation.x = -Math.PI/2; sea.castShadow = false;
+const objects = [];
+function make(kind) {
+  const g = new THREE.Group();
+  if (kind === "island") {
+    add(g, new THREE.CylinderGeometry(14,16,1.5,12), 0xd9c27e);
+    g.r = rand(8,11); g.h = rand(10,24);
+    add(g, cone(g.r,g.h,7), 0x6b6259, 0, g.h/2);
+    add(g, cone(g.r*.7,g.h*.65,6), 0x54705a, g.r*.45, g.h*.32, 2);
+    add(g, cone(g.r*.32,g.h*.32,7), 0xf4f8ff, 0, g.h*.85);
+    for (let i=0;i<10;i++) {   // layered pine trees
+      const a = i*.63, x = Math.cos(a)*12.5, z = Math.sin(a)*12.5;
+      add(g, box(.4,1.4,.4), 0x6b4423, x, 1.4, z);
+      add(g, cone(1.3,2.4,7), 0x1e7a3c, x, 2.9, z);
+      add(g, cone(.9,2,7), 0x2f9e50, x, 4.1, z);
+    }
+  } else if (kind === "cloud") {
+    for (let i=0;i<5;i++) add(g, ball, 0xffffff, i*3-6, rand(-1,1), rand(-2,2)).scale.setScalar(rand(2,3.5));
+    g.children.forEach(m => m.castShadow = false);
+  } else if (kind === "tower") {
+    g.h = rand(16,30);
+    add(g, box(6,g.h,6), 0x46566b, 0, g.h/2);
+    for (let y=3;y<g.h;y+=4) add(g, box(6.1,.7,6.1), 0xffd86b, 0, y);
+  } else if (kind === "ring") add(g, new THREE.TorusGeometry(4.4,.6,10,30), 0xff7a1a);
+  else if (kind === "coin") add(g, new THREE.CylinderGeometry(1.1,1.1,.25,18), 0xffd700).rotation.x = Math.PI/2;
+  else if (kind === "can") { add(g, box(1.4,2,1), 0x2ecc71); add(g, box(.5,.4,.5), 0xeeeeee, 0,1.2); }
+  else g.add(makeJet(0x333344));
+  g.kind = kind; scene.add(g); return g;
+}
+Object.entries({ island:8, cloud:18, tower:4, ring:3, coin:12, can:3, enemy:3 })
+  .forEach(([k,n]) => { for (let i=0;i<n;i++) objects.push(make(k)); });
+
+const fwd = () => new V(-Math.sin(heading), 0, -Math.cos(heading));
+// Put an object somewhere ahead of the plane
+function place(o, near=110, far=320) {
+  const k = o.kind, f = fwd(), side = new V(-f.z, 0, f.x);
+  const spread = k === "coin" || k === "can" ? 22 : k === "ring" ? 25 : 90;
+  o.position.copy(plane.position).addScaledVector(f, rand(near,far)).addScaledVector(side, rand(-spread,spread));
+  o.position.y = k === "island" || k === "tower" ? 0 : k === "cloud" ? rand(30,65) : rand(8,30);
+  o.rotation.y = k === "enemy" ? heading + Math.PI : heading;
+  o.visible = true; o.done = false;
+  if (mode === "trial" && k === "ring") {   // one checkpoint at a time
+    o.visible = o === checkpoint;
+    if (o.visible) o.position.copy(plane.position).addScaledVector(f,110).addScaledVector(side,rand(-25,25)).setY(rand(10,25));
+  }
+}
+
+// ===== Sound =====
+let ac, engine, engineGain, windGain, noise, sfxOn = true, musicOn = true, note = 0;
+function tone(f, len, vol, type="sine") {
+  if (!ac) return;
+  const o = ac.createOscillator(), g = ac.createGain();
+  o.type = type; o.frequency.value = f;
+  g.gain.setValueAtTime(vol, ac.currentTime);
+  g.gain.exponentialRampToValueAtTime(.001, ac.currentTime+len);
+  o.connect(g).connect(ac.destination); o.start(); o.stop(ac.currentTime+len);
+}
+function noiseSource(freq) {
+  const s = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain();
+  s.buffer = noise; f.type = "lowpass"; f.frequency.value = freq;
+  s.connect(f).connect(g).connect(ac.destination); s.start();
+  return { s, g };
+}
+function initAudio() {
+  const A = window.AudioContext || window.webkitAudioContext;
+  if (ac || !A) return ac && ac.resume();
+  ac = new A();
+  noise = ac.createBuffer(1, ac.sampleRate*2, ac.sampleRate);
+  noise.getChannelData(0).forEach((v,i,d) => d[i] = rand(-1,1));
+  engine = ac.createOscillator(); engine.type = "sawtooth";
+  engineGain = ac.createGain(); engineGain.gain.value = 0;
+  engine.connect(engineGain).connect(ac.destination); engine.start();
+  const wind = noiseSource(600); wind.s.loop = true; windGain = wind.g; windGain.gain.value = 0;
+  setInterval(() => { if (musicOn && state !== "pause") tone([220,277,330,440,330,277,247,370][note++%8], .5, .025, "triangle"); }, 320);
+}
+function crash() { if (ac && sfxOn) { const n = noiseSource(900); n.g.gain.setValueAtTime(.4, ac.currentTime); n.g.gain.exponentialRampToValueAtTime(.001, ac.currentTime+.8); n.s.stop(ac.currentTime+.8); } }
+
+// ===== Particles =====
+const sparks = [];
+function spark(pos, color, size, spread, life) {
+  const m = add(scene, ball, color); m.castShadow = false;
+  m.position.copy(pos); m.scale.setScalar(size);
+  sparks.push({ m, life, v:new V(rand(-1,1),rand(-1,1),rand(-1,1)).multiplyScalar(spread) });
+}
+
+// ===== Game state =====
+let state = "menu", mode = "endless", heading = 0, checkpoint;
+let speed = 30, score, coins, dist, fuel, nitro, hull, safe, clock, rings, stage, base, time = 0, last = 0;
+const keys = {}, stick = { x:0, y:0, start:null };
+const MISSIONS = [ ["Coins", 8, () => coins], ["Rings", 4, () => rings], ["Metres", 2500, () => Math.floor(dist)] ];
+
+function show(id) { $(".screen").hide(); if (id) $("#"+id).show(); $("button").trigger("blur"); }
+function reset() {
+  heading = 0; plane.position.set(0,18,0); plane.rotation.set(0,0,0);
+  score = coins = dist = safe = rings = stage = base = 0;
+  fuel = nitro = 100; hull = 3; clock = 30; speed = JETS[jet].speed;
+  checkpoint = objects.find(o => o.kind === "ring");
+  objects.forEach(o => place(o, o.kind === "cloud" || o.kind === "coin" ? 30 : 100));
+  camera.position.set(0,24,15);
+}
+function start() { initAudio(); reset(); state = "play"; show(); $("#hud").show(); $("#touch").addClass("live"); }
+function home() { state = "menu"; reset(); show("menu"); $("#hud").hide(); $("#touch").removeClass("live"); }
+function pause() {
+  if (state === "play") { state = "pause"; show("pause"); }
+  else if (state === "pause") { state = "play"; show(); }
+}
+function finish(title) {
+  state = "over";
+  let best = score;
+  try { best = Math.max(score, +localStorage.getItem("ace-"+mode) || 0); localStorage.setItem("ace-"+mode, best); } catch (e) {}
+  $("#title").text(title);
+  $("#result").html(`Score ${Math.floor(score)}<br>Distance ${Math.floor(dist)} m<br>Coins ${coins}<br>Best ${Math.floor(best)}`);
+  show("over"); $("#touch").removeClass("live");
+}
+function damage() {
+  if (safe > 0 || mode === "free") return;
+  hull--; safe = 2; crash();
+  for (let i=0;i<25;i++) spark(plane.position, i%2 ? 0xff6600 : 0xffdd00, rand(.2,.6), 14, .8);
+}
+
+// ===== Update =====
+function update(dt) {
+  const J = JETS[jet], p = plane.position;
+  const down = (...k) => k.some(c => keys[c]) ? 1 : 0;
+  const turn = clamp(down("KeyA","ArrowLeft") - down("KeyD","ArrowRight") - stick.x, -1, 1);
+  const climb = clamp(down("KeyW","ArrowUp") - down("KeyS","ArrowDown") - stick.y, -1, 1);
+  const boosting = (keys.Space || keys.boost) && nitro > 0;
+  const slowing = keys.ShiftLeft || keys.ShiftRight || keys.slow;
+  nitro = clamp(nitro + (boosting ? -28 : 9)*dt, 0, 100);
+  const target = (J.speed + Math.min(dist/300, 25)*(mode === "free" ? 0 : 1)) * (boosting ? 1.7 : slowing ? .55 : 1);
+  speed += (target - speed)*Math.min(1, 3*dt);
+  heading += turn*1.3*dt;
+  p.addScaledVector(fwd(), speed*dt);
+  p.y = clamp(p.y + climb*18*dt, 3, 60);
+  plane.rotation.order = "YXZ";
+  plane.rotation.y = heading;
+  plane.rotation.z += (turn*.8 - plane.rotation.z)*Math.min(1,6*dt);
+  plane.rotation.x += (climb*.35 - plane.rotation.x)*Math.min(1,6*dt);
+  dist += speed*dt; safe -= dt;
+  score += speed*dt*.1;
+  plane.visible = safe <= 0 || Math.floor(safe*10)%2 === 0;
+  if (mode !== "free") fuel -= dt*(boosting ? 3 : 1.4)*J.burn;
+  if (mode === "trial") clock -= dt;
+  spark(plane.localToWorld(new V(0,0,2.2)), boosting ? 0x33ccff : 0xdddddd, .15, .5, .3);
+
+  objects.forEach(o => {
+    const k = o.kind, rel = o.position.clone().sub(p);
+    if (k === "enemy") o.position.addScaledVector(fwd(), -(8 + Math.min(dist/400,14))*dt);
+    if (k === "coin") o.rotation.y += 3*dt;
+    if (rel.dot(fwd()) < -25 || rel.length() > 420) return place(o);
+    if (!o.visible || o.done) return;
+    const flat = Math.hypot(rel.x, rel.z);
+    if (k === "coin" && rel.length() < 3.5) { coins++; score += 50; o.visible = false; tone(1200,.15,sfxOn?.1:.001); }
+    else if (k === "can" && rel.length() < 3.5) { fuel = Math.min(100, fuel+30); o.visible = false; tone(500,.3,sfxOn?.12:.001); }
+    else if (k === "enemy" && rel.length() < 3.5) { o.visible = false; damage(); }
+    else if (k === "tower" && flat < 4.5 && p.y < o.h+1) damage();
+    else if (k === "island" && p.y < o.h && flat < o.r*(1-p.y/o.h)+1.5) damage();
+    else if (k === "ring") {
+      const l = o.worldToLocal(p.clone()), r = Math.hypot(l.x,l.y);
+      if (Math.abs(l.z) < 1.5 && r < 6) {
+        o.done = true;
+        if (r > 3.8) damage();
+        if (r <= 3.8 || mode === "trial") { rings++; score += 200; clock += 6; o.visible = false; tone(800,.4,sfxOn?.15:.001); }
+        if (mode === "trial") place(o);
+      }
+    }
+  });
+
+  if (mode === "mission") {
+    const [, goal, value] = MISSIONS[stage];
+    if (value() - base >= goal) {
+      score += 500; stage++; fuel = 100;
+      if (stage === MISSIONS.length) return finish("All missions complete");
+      base = MISSIONS[stage][2]();
+    }
+  }
+  if (mode === "trial" && rings >= 10) { score += Math.floor(clock)*20; return finish("Trial complete"); }
+  if (hull <= 0) finish("Aircraft down");
+  else if (fuel <= 0) finish("Out of fuel");
+  else if (mode === "trial" && clock <= 0) finish("Time up");
+}
+
+function hud() {
+  const m = MISSIONS[stage];
+  $("#score").text(Math.floor(score)); $("#coins").text(coins); $("#dist").text(Math.floor(dist)+" m");
+  $("#goal").text(mode === "mission" && m ? `Mission ${stage+1}: ${m[0]} ${Math.min(m[1], m[2]()-base)}/${m[1]}`
+    : mode === "trial" ? `Checkpoint ${rings}/10, ${Math.ceil(clock)} s` : mode === "free" ? "Free Flight" : "Endless Flight");
+  const deg = ((Math.round(-heading*180/Math.PI)%360)+360)%360;
+  $("#hdg").text(["N","NE","E","SE","S","SW","W","NW"][Math.round(deg/45)%8] + " " + deg + "°");
+  $("#spd").text(Math.round(speed*20)+" km/h"); $("#alt").text(Math.round(plane.position.y*25)+" m");
+  $("#fuel").text(Math.ceil(fuel)+"%"); $("#nitro").text(Math.round(nitro)+"%"); $("#hull").text(mode === "free" ? "∞" : "♥".repeat(Math.max(0,hull)));
+}
+
+// ===== Loop =====
+let skyMode = "Auto";
+const day = new THREE.Color(0x7ec8f5), dusk = new THREE.Color(0xf08a5d), warm = new THREE.Color(0xffa45c);
+function loop(now) {
+  const dt = Math.min((now-last)/1000, .05); last = now;
+  if (state === "play") { update(dt); hud(); }
+  if (state !== "pause") {
+    time += dt;
+    for (let i=sparks.length-1;i>=0;i--) {
+      const s = sparks[i]; s.life -= dt; s.m.position.addScaledVector(s.v,dt); s.m.scale.multiplyScalar(.95);
+      if (s.life <= 0) { scene.remove(s.m); sparks.splice(i,1); }
+    }
+  }
+  const t = skyMode === "Day" ? 0 : skyMode === "Sunset" ? 1 : (1 - Math.cos(time/25))/2;
+  scene.background.copy(day).lerp(dusk,t); scene.fog.color.copy(scene.background);
+  sun.color.set(0xffffff).lerp(warm,t);
+  const p = plane.position;
+  sun.position.set(p.x+30, p.y+60-t*35, p.z+20); sun.target.position.copy(p);
+  const cell = 900/80;
+  sea.position.set(Math.round(p.x/cell)*cell, 0, Math.round(p.z/cell)*cell);
+  const v = sea.geometry.attributes.position;   // rolling waves
+  for (let i=0;i<v.count;i++) v.setZ(i, Math.sin((sea.position.x+v.getX(i))*.21+time*1.6)*.7 + Math.cos((sea.position.z-v.getY(i))*.17+time)*.6);
+  v.needsUpdate = true;
+  skyUni.low.value.copy(scene.background);
+  skyUni.top.value.set(0x1259b8).lerp(new THREE.Color(0x2b2a6b), t);
+  dome.position.copy(camera.position);
+  sunBall.position.copy(camera.position).add(new V(120, 150-t*125, -400));
+  const want = p.clone().addScaledVector(fwd(), -14); want.y += 5;
+  camera.position.lerp(want, Math.min(1, 5*dt));
+  camera.lookAt(p.clone().addScaledVector(fwd(), 8));
+  if (ac) {
+    const on = state === "play" && sfxOn;
+    engine.frequency.value = 40 + speed*1.6;
+    engineGain.gain.value = on ? .035 : 0;
+    windGain.gain.value = on ? speed/800 : 0;
+  }
+  renderer.render(scene, camera);
+  requestAnimationFrame(loop);
+}
+
+// ===== Controls =====
+$("#play, #again").on("click", start);
+$("#resume, #pauseBtn").on("click", pause);
+$(".home").on("click", home);
+$("[data-go]").on("click", function () { show($(this).data("go")); });
+$("[data-mode]").on("click", function () { mode = $(this).data("mode"); $("[data-mode]").removeClass("on"); $(this).addClass("on"); reset(); show("menu"); });
+$("[data-jet]").on("click", function () {
+  jet = +$(this).data("jet"); $("[data-jet]").removeClass("on"); $(this).addClass("on");
+  scene.remove(plane); plane = makeJet(JETS[jet].c, JETS[jet].span); scene.add(plane); reset();
+});
+$("#sky").on("click", function () { skyMode = { Auto:"Day", Day:"Sunset", Sunset:"Auto" }[skyMode]; $(this).text("Sky: "+skyMode); });
+const flip = (label, on) => label + ": " + (on ? "On" : "Off");
+$("#sfx").on("click", function () { sfxOn = !sfxOn; $(this).text(flip("Sound effects", sfxOn)); });
+$("#music").on("click", function () { musicOn = !musicOn; $(this).text(flip("Music", musicOn)); });
+$("#shade").on("click", function () { sun.castShadow = !sun.castShadow; $(this).text(flip("Shadows", sun.castShadow)); });
+$(document).on("keydown", e => {
+  if (e.code === "Space" || e.code.startsWith("Arrow")) e.preventDefault();
+  if ((e.code === "KeyP" || e.code === "Escape") && !e.repeat) pause();
+  keys[e.code] = true;
+}).on("keyup", e => keys[e.code] = false);
+$("#boost, #slow").on("pointerdown", function () { keys[this.id] = true; })
+  .on("pointerup pointercancel pointerleave", function () { keys[this.id] = false; });
+// Mouse or finger: hold and drag like a joystick
+const release = () => { stick.start = null; stick.x = stick.y = 0; };
+$(renderer.domElement).on("pointerdown", e => stick.start = { x:e.clientX, y:e.clientY, id:e.originalEvent.pointerId });
+$(window).on("pointermove", e => {
+  const s = stick.start;
+  if (!s || e.originalEvent.pointerId !== s.id) return;
+  stick.x = clamp((e.clientX-s.x)/70, -1, 1); stick.y = clamp((e.clientY-s.y)/70, -1, 1);
+}).on("pointerup pointercancel", e => { if (stick.start && e.originalEvent.pointerId === stick.start.id) release(); })
+  .on("blur", () => { Object.keys(keys).forEach(k => keys[k] = false); release(); if (state === "play") pause(); });
+
+home();
+requestAnimationFrame(loop);
+});
+</script>
+</body>
+</html>
